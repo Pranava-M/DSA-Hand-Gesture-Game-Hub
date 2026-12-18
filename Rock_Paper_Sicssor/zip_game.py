@@ -25,15 +25,35 @@ def count_fingers(hand_landmarks):
             fingers.append(0)
     return fingers.count(1)
 
+def gesture_from_count(count):
+    """Map the number of raised fingers to a move."""
+    return {0: "Rock", 2: "Scissors", 5: "Paper"}.get(count, "Unknown")
+
+CAMERA_UNAVAILABLE = "Camera not available"
+MAX_FAILED_READS = 100  # about 5 seconds of failed frames
+
 def gesture_loop():
     global running, gesture_data
     cap = cv2.VideoCapture(0)
+    if not cap.isOpened():
+        print("Could not open the webcam. Check that it is connected and not used by another app.")
+        gesture_data["gesture"] = CAMERA_UNAVAILABLE
+        return
     prev_gesture = "None"
     stable_count = 0
+    failed_reads = 0
     while running:
         success, frame = cap.read()
         if not success:
+            # Without a pause this loop spun at 100% CPU whenever the camera stopped sending frames.
+            failed_reads += 1
+            if failed_reads >= MAX_FAILED_READS:
+                print("The webcam stopped sending frames.")
+                gesture_data["gesture"] = CAMERA_UNAVAILABLE
+                break
+            time.sleep(0.05)
             continue
+        failed_reads = 0
         frame = cv2.flip(frame, 1)
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         result = hands.process(rgb)
@@ -43,15 +63,7 @@ def gesture_loop():
         if result.multi_hand_landmarks:
             for handLms in result.multi_hand_landmarks:
                 mp_drawing.draw_landmarks(frame, handLms, mp_hands.HAND_CONNECTIONS)
-                count = count_fingers(handLms)
-                if count == 0:
-                    gesture = "Rock"
-                elif count == 5:
-                    gesture = "Paper"
-                elif count == 2:
-                    gesture = "Scissors"
-                else:
-                    gesture = "Unknown"
+                gesture = gesture_from_count(count_fingers(handLms))
 
         if gesture == prev_gesture:
             stable_count += 1
@@ -70,8 +82,11 @@ def gesture_loop():
     cap.release()
     cv2.destroyAllWindows()
 
-t = threading.Thread(target=gesture_loop, daemon=True)
-t.start()
+def start_tracking():
+    """Start the webcam thread. Called when the app runs, not on import, so tests can import this module."""
+    thread = threading.Thread(target=gesture_loop, daemon=True)
+    thread.start()
+    return thread
 
 # ---------------- GAME LOGIC ----------------
 @app.route("/")
@@ -82,24 +97,25 @@ def index():
 def get_gesture():
     return jsonify(gesture_data)
 
+GESTURES = ["Rock", "Paper", "Scissors"]
+BEATS = {"Rock": "Scissors", "Paper": "Rock", "Scissors": "Paper"}
+
+def decide(user, comp):
+    """Result of one round from the player's point of view."""
+    if user not in GESTURES:
+        return "Waiting for valid gesture..."
+    if user == comp:
+        return "Draw!"
+    return "You Win!" if BEATS[user] == comp else "Computer Wins!"
+
 @app.route("/rps")
 def rock_paper_scissors():
-    gestures = ["Rock", "Paper", "Scissors"]
-    comp = random.choice(gestures)
+    comp = random.choice(GESTURES)
     user = gesture_data["gesture"]
-    result = "Waiting for valid gesture..."
-    if user in gestures:
-        if user == comp:
-            result = "Draw!"
-        elif (user == "Rock" and comp == "Scissors") or \
-             (user == "Paper" and comp == "Rock") or \
-             (user == "Scissors" and comp == "Paper"):
-            result = "You Win!"
-        else:
-            result = "Computer Wins!"
-    return jsonify({"you": user, "computer": comp, "result": result})
+    return jsonify({"you": user, "computer": comp, "result": decide(user, comp)})
 
 if __name__ == "__main__":
+    t = start_tracking()
     try:
         app.run(debug=False, host="0.0.0.0", port=5000)
     finally:
