@@ -32,6 +32,9 @@ python zip_game.py
 Open **http://localhost:5000**, show a gesture to the camera and press **Play Rock–Paper–Scissors**. Press **Q** in the camera window to
 stop the tracker.
 
+If no webcam is found, or it stops sending frames, the page shows **Camera not available** and the terminal
+explains why.
+
 > MediaPipe is pinned to 0.10.21 in `requirements.txt` because version 0.10.30 removed the `mp.solutions` API
 > this project is built on.
 
@@ -42,6 +45,16 @@ stop the tracker.
 | `GET /` | The game page |
 | `GET /gesture` | The current stable gesture, e.g. `{"gesture": "Rock"}` |
 | `GET /rps` | One round: your move, the computer's move and the result |
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+The tests need no webcam: they check finger counting on synthetic hand landmarks, every round's winner, the API
+routes, and that a missing or frozen camera is reported instead of hanging. CI runs them on every pull request.
 
 ## Project structure
 
